@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 use Modules\Auth\Exceptions\AuthErrorCode;
 use Modules\Shared\Exceptions\GeneralErrorCode;
+use Modules\Tag\Exceptions\TagErrorCode;
 
 function allErrorCodes(): array
 {
-    return array_merge(GeneralErrorCode::cases(), AuthErrorCode::cases());
+    return array_merge(
+        GeneralErrorCode::cases(),
+        AuthErrorCode::cases(),
+        TagErrorCode::cases(),
+    );
 }
 
 it('never reuses a number across catalogues', function () {
@@ -32,6 +37,10 @@ it('keeps every code inside the numeric range its catalogue owns', function () {
 
     foreach (AuthErrorCode::cases() as $case) {
         expect($case->value)->toBeGreaterThanOrEqual(1100)->toBeLessThanOrEqual(1199);
+    }
+
+    foreach (TagErrorCode::cases() as $case) {
+        expect($case->value)->toBeGreaterThanOrEqual(1200)->toBeLessThanOrEqual(1299);
     }
 });
 
