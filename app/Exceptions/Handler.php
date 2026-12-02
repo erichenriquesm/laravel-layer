@@ -10,6 +10,7 @@ use Illuminate\Validation\ValidationException;
 use Modules\Auth\Exceptions\AuthErrorCode;
 use Modules\Shared\Contracts\HasErrorCode;
 use Modules\Shared\Exceptions\GeneralErrorCode;
+use Modules\Tag\Exceptions\TagErrorCode;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -94,6 +95,7 @@ class Handler extends ExceptionHandler
     private function messageFor(int $code): string
     {
         return AuthErrorCode::tryFrom($code)?->publicMessage()
+            ?? TagErrorCode::tryFrom($code)?->publicMessage()
             ?? GeneralErrorCode::tryFrom($code)?->publicMessage()
             ?? GeneralErrorCode::InternalError->publicMessage();
     }
