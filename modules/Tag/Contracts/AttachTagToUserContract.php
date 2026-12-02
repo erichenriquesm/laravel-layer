@@ -8,5 +8,5 @@ use Modules\Tag\DTOs\AttachTagDTO;
 
 interface AttachTagToUserContract
 {
-    public function handle(int $userId, AttachTagDTO $input): void;
+    public function handle(AttachTagDTO $input): void;
 }

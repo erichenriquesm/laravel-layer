@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Modules\Tag\Contracts;
 
-use Spatie\LaravelData\DataCollection;
+use Modules\Tag\DTOs\ListTagsDTO;
+use Spatie\LaravelData\PaginatedDataCollection;
 
 interface ListTagsContract
 {
-    public function handle(): DataCollection;
+    public function handle(ListTagsDTO $input): PaginatedDataCollection;
 }

@@ -12,9 +12,10 @@ use Modules\Tag\Contracts\ListTagsContract;
 use Modules\Tag\Contracts\ShowTagContract;
 use Modules\Tag\Contracts\UpdateTagContract;
 use Modules\Tag\DTOs\CreateTagDTO;
+use Modules\Tag\DTOs\ListTagsDTO;
 use Modules\Tag\DTOs\TagDTO;
 use Modules\Tag\DTOs\UpdateTagDTO;
-use Spatie\LaravelData\DataCollection;
+use Spatie\LaravelData\PaginatedDataCollection;
 
 class TagController extends Controller
 {
@@ -26,9 +27,9 @@ class TagController extends Controller
         protected readonly DeleteTagContract $deleteTagAction,
     ) {}
 
-    public function index(): DataCollection
+    public function index(ListTagsDTO $input): PaginatedDataCollection
     {
-        return $this->listTagsAction->handle();
+        return $this->listTagsAction->handle($input);
     }
 
     public function store(CreateTagDTO $input): TagDTO

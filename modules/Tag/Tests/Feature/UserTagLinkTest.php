@@ -3,14 +3,15 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Hash;
+use Modules\Auth\Exceptions\UnauthenticatedException;
 use Modules\Auth\Models\User;
 use Modules\Tag\Contracts\AttachTagToUserContract;
 use Modules\Tag\Contracts\DetachTagFromUserContract;
 use Modules\Tag\Contracts\ListUserTagsContract;
 use Modules\Tag\DTOs\AttachTagDTO;
+use Modules\Tag\DTOs\ListTagsDTO;
 use Modules\Tag\Exceptions\TagErrorCode;
 use Modules\Tag\Exceptions\TagNotFoundException;
-use Modules\Tag\Exceptions\UserNotFoundException;
 use Modules\Tag\Models\Tag;
 
 function makeUser(string $email): User
@@ -22,67 +23,75 @@ function makeUser(string $email): User
     ]);
 }
 
-it('requires authentication on user tag endpoints', function () {
+it('requires authentication on /me/tags endpoints', function () {
     // Given
-    $user = makeUser('unauth.user.tags@example.com');
     $tag = Tag::create(['name' => 'vip']);
 
     // When / Then
-    $this->getJson("/users/{$user->id}/tags")->assertStatus(401);
-    $this->postJson("/users/{$user->id}/tags", ['tag_id' => $tag->id])->assertStatus(401);
-    $this->deleteJson("/users/{$user->id}/tags/{$tag->id}")->assertStatus(401);
+    $this->getJson('/me/tags')->assertStatus(401);
+    $this->postJson('/me/tags', ['tag_id' => $tag->id])->assertStatus(401);
+    $this->deleteJson("/me/tags/{$tag->id}")->assertStatus(401);
 });
 
-it('attaches, lists, and detaches tags for a user idempotently', function () {
+it('attaches, lists paginated, and detaches tags for the authenticated user only', function () {
     // Given
-    $user = makeUser('linked.user@example.com');
-    $this->actingAs($user);
+    $alice = makeUser('alice.tags@example.com');
+    $bob = makeUser('bob.tags@example.com');
     $vip = Tag::create(['name' => 'vip']);
     $beta = Tag::create(['name' => 'beta']);
+    $bobOnly = Tag::create(['name' => 'bob-only']);
+
+    $this->actingAs($bob);
+    $this->postJson('/me/tags', ['tag_id' => $bobOnly->id])->assertStatus(204);
 
     // When
-    $this->postJson("/users/{$user->id}/tags", ['tag_id' => $vip->id])->assertStatus(204);
-    $this->postJson("/users/{$user->id}/tags", ['tag_id' => $vip->id])->assertStatus(204);
-    port(AttachTagToUserContract::class)->handle($user->id, new AttachTagDTO(tagId: $beta->id));
+    $this->actingAs($alice);
+    $this->postJson('/me/tags', ['tag_id' => $vip->id])->assertStatus(204);
+    $this->postJson('/me/tags', ['tag_id' => $vip->id])->assertStatus(204);
+    port(AttachTagToUserContract::class)->handle(new AttachTagDTO(tagId: $beta->id));
 
-    $listed = port(ListUserTagsContract::class)->handle($user->id);
-    $listResponse = $this->getJson("/users/{$user->id}/tags");
+    $listed = port(ListUserTagsContract::class)->handle(new ListTagsDTO(perPage: 1));
+    $pageTwoResponse = $this->getJson('/me/tags?per_page=1&page=2');
 
-    $this->deleteJson("/users/{$user->id}/tags/{$vip->id}")->assertStatus(204);
-    $afterDetach = $this->getJson("/users/{$user->id}/tags");
+    $this->deleteJson("/me/tags/{$vip->id}")->assertStatus(204);
+    $afterDetach = $this->getJson('/me/tags');
 
     // Then
-    expect($listed->count())->toBe(2);
-    $listResponse->assertStatus(200)->assertJson([
-        ['id' => $vip->id, 'name' => 'vip'],
-        ['id' => $beta->id, 'name' => 'beta'],
-    ]);
-    $afterDetach->assertStatus(200)->assertExactJson([
-        ['id' => $beta->id, 'name' => 'beta'],
-    ]);
+    expect($listed->items())->toHaveCount(1);
+    $pageTwoResponse->assertStatus(200)
+        ->assertJsonPath('meta.total', 2)
+        ->assertJsonPath('meta.current_page', 2)
+        ->assertJsonPath('data.0.id', $beta->id)
+        ->assertJsonPath('data.0.name', 'beta');
+    $afterDetach->assertStatus(200)
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $beta->id);
+
+    // Bob's tags remain untouched
+    $this->actingAs($bob);
+    $this->getJson('/me/tags')
+        ->assertStatus(200)
+        ->assertJsonPath('meta.total', 1)
+        ->assertJsonPath('data.0.id', $bobOnly->id);
 });
 
-it('returns 404 when linking or listing tags for a missing user or tag', function () {
+it('returns 404 when attaching or detaching a missing tag, and throws when unauthenticated', function () {
     // Given
-    $user = makeUser('missing.target@example.com');
+    $unauthAct = fn () => port(AttachTagToUserContract::class)->handle(new AttachTagDTO(tagId: 1));
+    expect($unauthAct)->toThrow(UnauthenticatedException::class);
+
+    $user = makeUser('missing.tag@example.com');
     $this->actingAs($user);
-    $tag = Tag::create(['name' => 'alpha']);
 
     // When
-    $missingUserResponse = $this->getJson('/users/999999/tags');
-    $missingTagResponse = $this->postJson("/users/{$user->id}/tags", ['tag_id' => 999999]);
-    $missingUserAct = fn () => port(AttachTagToUserContract::class)->handle(999999, new AttachTagDTO(tagId: $tag->id));
-    $missingTagDetachAct = fn () => port(DetachTagFromUserContract::class)->handle($user->id, 999999);
+    $missingAttachResponse = $this->postJson('/me/tags', ['tag_id' => 999999]);
+    $missingDetachAct = fn () => port(DetachTagFromUserContract::class)->handle(999999);
 
     // Then
-    $missingUserResponse->assertStatus(404)->assertJson([
-        'code'    => TagErrorCode::UserNotFound->value,
-        'message' => 'User not found',
-    ]);
-    $missingTagResponse->assertStatus(404)->assertJson([
+    $missingAttachResponse->assertStatus(404)->assertJson([
         'code'    => TagErrorCode::TagNotFound->value,
         'message' => 'Tag not found',
     ]);
-    expect($missingUserAct)->toThrow(UserNotFoundException::class);
-    expect($missingTagDetachAct)->toThrow(TagNotFoundException::class);
+    expect($missingDetachAct)->toThrow(TagNotFoundException::class);
 });

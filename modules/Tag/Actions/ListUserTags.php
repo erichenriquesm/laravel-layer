@@ -4,19 +4,22 @@ declare(strict_types=1);
 
 namespace Modules\Tag\Actions;
 
-use Modules\Auth\Models\User;
+use Illuminate\Support\Facades\Auth;
+use Modules\Auth\Exceptions\UnauthenticatedException;
 use Modules\Tag\Contracts\ListUserTagsContract;
+use Modules\Tag\DTOs\ListTagsDTO;
 use Modules\Tag\DTOs\TagDTO;
-use Modules\Tag\Exceptions\UserNotFoundException;
 use Modules\Tag\Models\Tag;
-use Spatie\LaravelData\DataCollection;
+use Spatie\LaravelData\PaginatedDataCollection;
 
 class ListUserTags implements ListUserTagsContract
 {
-    public function handle(int $userId): DataCollection
+    public function handle(ListTagsDTO $input): PaginatedDataCollection
     {
-        if (! User::query()->whereKey($userId)->exists()) {
-            throw new UserNotFoundException();
+        $userId = Auth::id();
+
+        if (! is_int($userId)) {
+            throw new UnauthenticatedException();
         }
 
         $tags = Tag::query()
@@ -24,8 +27,8 @@ class ListUserTags implements ListUserTagsContract
             ->join('tag_user', 'tag_user.tag_id', '=', 'tags.id')
             ->where('tag_user.user_id', $userId)
             ->orderBy('tags.id')
-            ->get();
+            ->paginate($input->perPage);
 
-        return TagDTO::collect($tags, DataCollection::class);
+        return TagDTO::collect($tags, PaginatedDataCollection::class);
     }
 }

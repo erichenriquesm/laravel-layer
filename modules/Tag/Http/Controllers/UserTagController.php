@@ -10,7 +10,8 @@ use Modules\Tag\Contracts\AttachTagToUserContract;
 use Modules\Tag\Contracts\DetachTagFromUserContract;
 use Modules\Tag\Contracts\ListUserTagsContract;
 use Modules\Tag\DTOs\AttachTagDTO;
-use Spatie\LaravelData\DataCollection;
+use Modules\Tag\DTOs\ListTagsDTO;
+use Spatie\LaravelData\PaginatedDataCollection;
 
 class UserTagController extends Controller
 {
@@ -20,21 +21,21 @@ class UserTagController extends Controller
         protected readonly DetachTagFromUserContract $detachTagFromUserAction,
     ) {}
 
-    public function index(int $user): DataCollection
+    public function index(ListTagsDTO $input): PaginatedDataCollection
     {
-        return $this->listUserTagsAction->handle($user);
+        return $this->listUserTagsAction->handle($input);
     }
 
-    public function store(int $user, AttachTagDTO $input): Response
+    public function store(AttachTagDTO $input): Response
     {
-        $this->attachTagToUserAction->handle($user, $input);
+        $this->attachTagToUserAction->handle($input);
 
         return response()->noContent();
     }
 
-    public function destroy(int $user, int $tag): Response
+    public function destroy(int $tag): Response
     {
-        $this->detachTagFromUserAction->handle($user, $tag);
+        $this->detachTagFromUserAction->handle($tag);
 
         return response()->noContent();
     }

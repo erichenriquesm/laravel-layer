@@ -6,5 +6,5 @@ namespace Modules\Tag\Contracts;
 
 interface DetachTagFromUserContract
 {
-    public function handle(int $userId, int $tagId): void;
+    public function handle(int $tagId): void;
 }

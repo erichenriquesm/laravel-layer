@@ -10,14 +10,12 @@ namespace Modules\Tag\Exceptions;
 enum TagErrorCode: int
 {
     case TagNotFound = 1200;
-    case UserNotFound = 1201;
-    case TagAlreadyExists = 1202;
+    case TagAlreadyExists = 1201;
 
     public function description(): string
     {
         return match ($this) {
             self::TagNotFound => 'The requested tag does not exist',
-            self::UserNotFound => 'The requested user does not exist',
             self::TagAlreadyExists => 'A tag with the same name already exists',
         };
     }
@@ -26,7 +24,6 @@ enum TagErrorCode: int
     {
         return match ($this) {
             self::TagNotFound => 'Tag not found',
-            self::UserNotFound => 'User not found',
             self::TagAlreadyExists => 'Tag already exists',
         };
     }

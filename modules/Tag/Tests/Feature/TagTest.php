@@ -10,6 +10,7 @@ use Modules\Tag\Contracts\ListTagsContract;
 use Modules\Tag\Contracts\ShowTagContract;
 use Modules\Tag\Contracts\UpdateTagContract;
 use Modules\Tag\DTOs\CreateTagDTO;
+use Modules\Tag\DTOs\ListTagsDTO;
 use Modules\Tag\DTOs\UpdateTagDTO;
 use Modules\Tag\Exceptions\TagAlreadyExistsException;
 use Modules\Tag\Exceptions\TagErrorCode;
@@ -63,22 +64,27 @@ it('throws TagAlreadyExistsException when creating a duplicate tag through the a
     expect($act)->toThrow(TagAlreadyExistsException::class);
 });
 
-it('lists all tags ordered by id', function () {
+it('lists tags paginated and ordered by id', function () {
     // Given
     $this->actingAs(actingUser());
     $first = Tag::create(['name' => 'alpha']);
     $second = Tag::create(['name' => 'beta']);
+    $third = Tag::create(['name' => 'gamma']);
 
     // When
-    $collection = port(ListTagsContract::class)->handle();
-    $response = $this->getJson('/tags');
+    $paginated = port(ListTagsContract::class)->handle(new ListTagsDTO(perPage: 2));
+    $response = $this->getJson('/tags?per_page=2&page=2');
 
     // Then
-    expect($collection->count())->toBe(2);
-    $response->assertStatus(200)->assertJson([
-        ['id' => $first->id, 'name' => 'alpha'],
-        ['id' => $second->id, 'name' => 'beta'],
-    ]);
+    expect($paginated->items())->toHaveCount(2);
+    $response->assertStatus(200)
+        ->assertJsonPath('meta.per_page', 2)
+        ->assertJsonPath('meta.current_page', 2)
+        ->assertJsonPath('meta.total', 3)
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $third->id)
+        ->assertJsonPath('data.0.name', 'gamma');
+    expect($first->id)->toBeLessThan($second->id);
 });
 
 it('shows a tag or responds 404 with TagNotFound error code', function () {
