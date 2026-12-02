@@ -6,23 +6,22 @@ namespace Modules\Tag\Actions;
 
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Modules\Auth\Exceptions\UnauthenticatedException;
 use Modules\Tag\Contracts\AttachTagToUserContract;
 use Modules\Tag\DTOs\AttachTagDTO;
 use Modules\Tag\Exceptions\TagNotFoundException;
 use Modules\Tag\Models\Tag;
+use Modules\Tag\Support\UserTagAuthorization;
 
 class AttachTagToUser implements AttachTagToUserContract
 {
-    public function handle(AttachTagDTO $input): void
-    {
-        $userId = Auth::id();
+    public function __construct(
+        private readonly UserTagAuthorization $authorization,
+    ) {}
 
-        if (! is_int($userId)) {
-            throw new UnauthenticatedException();
-        }
+    public function handle(int $userId, AttachTagDTO $input): void
+    {
+        $this->authorization->ensureOwner($userId);
 
         try {
             DB::table('tag_user')->insert([

@@ -9,5 +9,5 @@ use Spatie\LaravelData\PaginatedDataCollection;
 
 interface ListUserTagsContract
 {
-    public function handle(ListTagsDTO $input): PaginatedDataCollection;
+    public function handle(int $userId, ListTagsDTO $input): PaginatedDataCollection;
 }

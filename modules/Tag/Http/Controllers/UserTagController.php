@@ -21,21 +21,21 @@ class UserTagController extends Controller
         protected readonly DetachTagFromUserContract $detachTagFromUserAction,
     ) {}
 
-    public function index(ListTagsDTO $input): PaginatedDataCollection
+    public function index(int $user, ListTagsDTO $input): PaginatedDataCollection
     {
-        return $this->listUserTagsAction->handle($input);
+        return $this->listUserTagsAction->handle($user, $input);
     }
 
-    public function store(AttachTagDTO $input): Response
+    public function store(int $user, AttachTagDTO $input): Response
     {
-        $this->attachTagToUserAction->handle($input);
+        $this->attachTagToUserAction->handle($user, $input);
 
         return response()->noContent();
     }
 
-    public function destroy(int $tag): Response
+    public function destroy(int $user, int $tag): Response
     {
-        $this->detachTagFromUserAction->handle($tag);
+        $this->detachTagFromUserAction->handle($user, $tag);
 
         return response()->noContent();
     }

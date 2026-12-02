@@ -10,9 +10,12 @@ use Modules\Tag\Contracts\DetachTagFromUserContract;
 use Modules\Tag\Contracts\ListUserTagsContract;
 use Modules\Tag\DTOs\AttachTagDTO;
 use Modules\Tag\DTOs\ListTagsDTO;
+use Modules\Tag\Exceptions\ForbiddenTagAccessException;
 use Modules\Tag\Exceptions\TagErrorCode;
 use Modules\Tag\Exceptions\TagNotFoundException;
+use Modules\Tag\Models\Scopes\OwnedByAuthenticatedUserScope;
 use Modules\Tag\Models\Tag;
+use Modules\Tag\Models\UserTag;
 
 function makeUser(string $email): User
 {
@@ -23,38 +26,68 @@ function makeUser(string $email): User
     ]);
 }
 
-it('requires authentication on /me/tags endpoints', function () {
+it('requires authentication on user tag endpoints', function () {
     // Given
+    $user = makeUser('unauth.user.tags@example.com');
     $tag = Tag::create(['name' => 'vip']);
 
     // When / Then
-    $this->getJson('/me/tags')->assertStatus(401);
-    $this->postJson('/me/tags', ['tag_id' => $tag->id])->assertStatus(401);
-    $this->deleteJson("/me/tags/{$tag->id}")->assertStatus(401);
+    $this->getJson("/users/{$user->id}/tags")->assertStatus(401);
+    $this->postJson("/users/{$user->id}/tags", ['tag_id' => $tag->id])->assertStatus(401);
+    $this->deleteJson("/users/{$user->id}/tags/{$tag->id}")->assertStatus(401);
 });
 
-it('attaches, lists paginated, and detaches tags for the authenticated user only', function () {
+it('scopes user tag reads and deletes to the authenticated user and forbids attaching for others', function () {
     // Given
-    $alice = makeUser('alice.tags@example.com');
-    $bob = makeUser('bob.tags@example.com');
-    $vip = Tag::create(['name' => 'vip']);
-    $beta = Tag::create(['name' => 'beta']);
-    $bobOnly = Tag::create(['name' => 'bob-only']);
+    $alice = makeUser('alice.scoped@example.com');
+    $bob = makeUser('bob.scoped@example.com');
+    $tag = Tag::create(['name' => 'vip']);
 
     $this->actingAs($bob);
-    $this->postJson('/me/tags', ['tag_id' => $bobOnly->id])->assertStatus(204);
+    $this->postJson("/users/{$bob->id}/tags", ['tag_id' => $tag->id])->assertStatus(204);
 
     // When
     $this->actingAs($alice);
-    $this->postJson('/me/tags', ['tag_id' => $vip->id])->assertStatus(204);
-    $this->postJson('/me/tags', ['tag_id' => $vip->id])->assertStatus(204);
-    port(AttachTagToUserContract::class)->handle(new AttachTagDTO(tagId: $beta->id));
+    $listOtherResponse = $this->getJson("/users/{$bob->id}/tags");
+    $detachOtherResponse = $this->deleteJson("/users/{$bob->id}/tags/{$tag->id}");
+    $attachOtherResponse = $this->postJson("/users/{$bob->id}/tags", ['tag_id' => $tag->id]);
+    $attachActionAct = fn () => port(AttachTagToUserContract::class)->handle($bob->id, new AttachTagDTO(tagId: $tag->id));
 
-    $listed = port(ListUserTagsContract::class)->handle(new ListTagsDTO(perPage: 1));
-    $pageTwoResponse = $this->getJson('/me/tags?per_page=1&page=2');
+    // Then
+    $listOtherResponse->assertStatus(200)->assertJsonPath('meta.total', 0)->assertJsonCount(0, 'data');
+    $detachOtherResponse->assertStatus(204);
+    $attachOtherResponse->assertStatus(403)->assertJson([
+        'code'    => TagErrorCode::Forbidden->value,
+        'message' => 'Forbidden',
+    ]);
+    expect($attachActionAct)->toThrow(ForbiddenTagAccessException::class);
 
-    $this->deleteJson("/me/tags/{$vip->id}")->assertStatus(204);
-    $afterDetach = $this->getJson('/me/tags');
+    // Bob's tag is still intact when queried without the global scope
+    expect(
+        UserTag::withoutGlobalScope(OwnedByAuthenticatedUserScope::class)
+            ->where('user_id', $bob->id)
+            ->where('tag_id', $tag->id)
+            ->exists()
+    )->toBeTrue();
+});
+
+it('attaches, lists paginated, and detaches tags for the authenticated user', function () {
+    // Given
+    $alice = makeUser('alice.tags@example.com');
+    $vip = Tag::create(['name' => 'vip']);
+    $beta = Tag::create(['name' => 'beta']);
+    $this->actingAs($alice);
+
+    // When
+    $this->postJson("/users/{$alice->id}/tags", ['tag_id' => $vip->id])->assertStatus(204);
+    $this->postJson("/users/{$alice->id}/tags", ['tag_id' => $vip->id])->assertStatus(204);
+    port(AttachTagToUserContract::class)->handle($alice->id, new AttachTagDTO(tagId: $beta->id));
+
+    $listed = port(ListUserTagsContract::class)->handle($alice->id, new ListTagsDTO(perPage: 1));
+    $pageTwoResponse = $this->getJson("/users/{$alice->id}/tags?per_page=1&page=2");
+
+    $this->deleteJson("/users/{$alice->id}/tags/{$vip->id}")->assertStatus(204);
+    $afterDetach = $this->getJson("/users/{$alice->id}/tags");
 
     // Then
     expect($listed->items())->toHaveCount(1);
@@ -67,26 +100,19 @@ it('attaches, lists paginated, and detaches tags for the authenticated user only
         ->assertJsonPath('meta.total', 1)
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.id', $beta->id);
-
-    // Bob's tags remain untouched
-    $this->actingAs($bob);
-    $this->getJson('/me/tags')
-        ->assertStatus(200)
-        ->assertJsonPath('meta.total', 1)
-        ->assertJsonPath('data.0.id', $bobOnly->id);
 });
 
 it('returns 404 when attaching or detaching a missing tag, and throws when unauthenticated', function () {
     // Given
-    $unauthAct = fn () => port(AttachTagToUserContract::class)->handle(new AttachTagDTO(tagId: 1));
+    $unauthAct = fn () => port(AttachTagToUserContract::class)->handle(1, new AttachTagDTO(tagId: 1));
     expect($unauthAct)->toThrow(UnauthenticatedException::class);
 
     $user = makeUser('missing.tag@example.com');
     $this->actingAs($user);
 
     // When
-    $missingAttachResponse = $this->postJson('/me/tags', ['tag_id' => 999999]);
-    $missingDetachAct = fn () => port(DetachTagFromUserContract::class)->handle(999999);
+    $missingAttachResponse = $this->postJson("/users/{$user->id}/tags", ['tag_id' => 999999]);
+    $missingDetachAct = fn () => port(DetachTagFromUserContract::class)->handle($user->id, 999999);
 
     // Then
     $missingAttachResponse->assertStatus(404)->assertJson([
