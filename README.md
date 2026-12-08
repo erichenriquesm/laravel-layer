@@ -22,6 +22,8 @@ O controller atua como adaptador HTTP. O DTO de entrada valida o payload, o cont
 
 Para criar outro módulo, a estrutura de `modules/Auth` serve de referência. Os providers encontrados em `modules/*/Providers/*ServiceProvider.php` são registrados por convenção. O mapeamento PSR-4 de `Modules\` está configurado no Composer. [Descoberta de módulos](app/Providers/ModuleServiceProvider.php) · [Autoload](composer.json)
 
+[Registros de decisões arquiteturais](docs/adr/)
+
 ## Cadastro e processamento assíncrono
 
 ```mermaid
