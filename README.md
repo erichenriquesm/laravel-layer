@@ -1,5 +1,7 @@
 # Laravel Layer — Base para novos projetos
 
+[![CI de pull requests](https://github.com/erichenriquesm/laravel-layer/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/erichenriquesm/laravel-layer/actions/workflows/ci.yml)
+
 Projeto base Laravel com **Docker**, **autenticação (Passport)**, **arquitetura hexagonal pragmática** (ports & adapters) e **testes em Pest**. Use como ponto de partida para novos backends.
 
 ### O que já vem
