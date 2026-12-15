@@ -2,18 +2,23 @@
 
 Laravel 12 + Passport 13 starter with pragmatic hexagonal architecture (ports & adapters), `spatie/laravel-data` DTOs and Pest tests. Runs on Docker; the API answers at `http://localhost:81`.
 
-## Mandatory skills
+## Mandatory project guidance
 
-These are not optional. Invoke them BEFORE writing code, not after.
+Read the applicable guidance before starting the work. These files are shared across agent harnesses; use the paths directly if your harness does not discover skills automatically.
 
 | Situation | Skill |
 |---|---|
-| Creating or changing anything under `modules/` or `app/` | `module-architecture` |
-| Adding a module, endpoint, action, DTO, exception or binding | `module-architecture` |
-| Writing, changing or deleting any test | `module-testing` |
-| Claiming a change works | `module-testing` |
+| Creating or changing anything under `modules/` or `app/` | `.agents/skills/module-architecture/SKILL.md` |
+| Adding a module, endpoint, action, DTO, exception or binding | `.agents/skills/module-architecture/SKILL.md` |
+| Writing, changing or deleting any test | `.agents/skills/module-testing/SKILL.md` |
+| Claiming a change works | `.agents/skills/module-testing/SKILL.md` |
+| Changing queued listeners, migrations or sensitive data, or performing a code review | `.agents/skills/engineering-guidelines/SKILL.md` |
 
 If the task touches application code, at least one applies. When in doubt, read both.
+
+## Spec-driven development
+
+The shared skills in `.agents/skills/` also include `create-spec`, `orchestrate`, `run-qa` and `run-review`, imported from [spec-driven-development-processo](https://github.com/erichenriquesm/spec-driven-development-processo) at revision `ea035d6f723ac09e56c146c351d995a78142c239`. Read the relevant `SKILL.md` and its referenced files when using one of these workflows.
 
 ```
 "add a /verify-email endpoint"   → module-architecture, then module-testing
