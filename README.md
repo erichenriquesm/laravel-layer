@@ -1,117 +1,117 @@
 # Laravel Layer — Base para novos projetos
 
-[![CI de pull requests](https://github.com/erichenriquesm/laravel-layer/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/erichenriquesm/laravel-layer/actions/workflows/ci.yml)
+Starter de API com Laravel 12, módulos e arquitetura pragmática de portas de entrada. O Keycloak gerencia cadastro, login, recuperação de senha e autenticação de dois fatores. A API valida o estado da sessão e entrega o perfil autenticado em `GET /me`.
 
-Base para APIs em Laravel com organização por módulos e aplicação pragmática de Ports & Adapters. O módulo `Auth` demonstra o desenho completo com cadastro, login, renovação e revogação de tokens, perfil autenticado e processamento assíncrono após o cadastro.
-
-A stack usa PHP 8.2, Laravel 12, Passport 13, Spatie Laravel Data, MySQL, Redis, RabbitMQ, nginx, Docker Compose e Pest 3. O Redis serve de cache no ambiente de desenvolvimento, e o RabbitMQ recebe o trabalho assíncrono.
+A stack inclui PHP 8.2, Spatie Laravel Data, MySQL 8.4.13.1, Redis, RabbitMQ, nginx e Pest. O Keycloak tem uma imagem independente baseada na versão 26.8.2-3. O Docker Compose sobe os serviços do Laravel.
 
 ## Arquitetura
 
-O controller atua como adaptador HTTP. O DTO de entrada valida o payload, o controller delega ao contrato do caso de uso e a action retorna o DTO de saída. O provider de cada módulo associa os contratos às implementações e registra rotas, middleware, limites de requisições e listeners.
+Cada módulo registra suas rotas, contratos e bindings no próprio provider. Os controllers traduzem HTTP e delegam às actions. Os DTOs controlam os dados recebidos e retornados. O módulo Auth valida tokens por introspecção no Keycloak e associa a identidade externa a um ID local estável. [Módulo Auth](modules/Auth) · [Provider](modules/Auth/Providers/AuthModuleServiceProvider.php)
 
-| Diretório | Responsabilidade |
-|---|---|
-| `modules/Auth/Http/`, `Routes/` e `DTOs/` | Entrada HTTP, autenticação de rotas, validação e serialização. |
-| `modules/Auth/Contracts/` e `Actions/` | Portas de entrada e implementação dos casos de uso. |
-| `modules/Auth/Models/`, `Support/`, `Events/` e `Listeners/` | Persistência Eloquent, emissão de tokens e reação assíncrona ao cadastro. |
-| `modules/Auth/Providers/` | Composição do módulo e configuração da política de autenticação. |
-| `modules/Shared/` e `app/` | Contratos e códigos de erro compartilhados, tratamento de exceções e integração com o framework. |
+O login usa OpenID Connect com Authorization Code e PKCE. A pessoa informa e-mail e senha no Keycloak e, em seguida, o código do aplicativo autenticador. O cadastro exige confirmar o endereço de e-mail. A recuperação envia um link por e-mail e preserva o autenticador configurado.
 
-**Portas de entrada e acoplamento ao Laravel.** O `AuthController` recebe `LoginContract` pelo contêiner. Isso permite trocar a action em um teste HTTP, como demonstra o teste de binding. As actions ainda usam Eloquent, recursos do Laravel e Passport. Essa escolha mantém a implementação próxima do framework e torna os testes de persistência e autenticação dependentes de uma aplicação Laravel inicializada. [Controller](modules/Auth/Http/Controllers/AuthController.php) · [Teste de substituição do contrato](modules/Auth/Tests/Feature/LoginBindingSwapTest.php)
-
-Para criar outro módulo, a estrutura de `modules/Auth` serve de referência. Os providers encontrados em `modules/*/Providers/*ServiceProvider.php` são registrados por convenção. O mapeamento PSR-4 de `Modules\` está configurado no Composer. [Descoberta de módulos](app/Providers/ModuleServiceProvider.php) · [Autoload](composer.json)
-
-## Cadastro e processamento assíncrono
-
-```mermaid
-sequenceDiagram
-    participant C as AuthController
-    participant A as RegisterUser
-    participant D as MySQL
-    participant Q as RabbitMQ
-    participant W as Worker Laravel
-    participant R as Cache Redis
-    C->>A: handle(RegisterUserDTO)
-    A->>D: Persiste usuário com senha em hash
-    A->>Q: Enfileira listener via dispatcher de UserRegistered
-    A-->>C: UserDTO
-    Q-->>W: Entrega o trabalho enfileirado
-    alt Primeira tentativa
-        W->>Q: release com atraso de 5 segundos
-    else Entrega posterior
-        W->>R: Registra welcome_sent para o usuário
-    end
-```
-
-A action anuncia `UserRegistered` pelo dispatcher do Laravel. O provider liga o evento ao listener `SendWelcomeNotification`, que implementa `ShouldQueue`. O listener simula uma falha transitória na primeira tentativa e registra a conclusão no cache numa entrega posterior. A entrega real de uma notificação fica fora desse exemplo. [Action de cadastro](modules/Auth/Actions/RegisterUser.php) · [Provider](modules/Auth/Providers/AuthModuleServiceProvider.php) · [Listener](modules/Auth/Listeners/SendWelcomeNotification.php)
-
-A gravação do usuário e o enfileiramento são etapas separadas. Se o broker falhar após a gravação, o cadastro pode persistir sem o trabalho assíncrono. A configuração aponta falhas definitivas para `failed_jobs`, cuja tabela precisa ser provisionada à parte para usar o armazenamento de falhas em banco. [Configuração de filas](config/queue.php)
-
-## API de autenticação
-
-| Rota | Resultado esperado |
-|---|---|
-| `POST /register` | `201` com `id`, `name` e `email`. Recebe nome, e-mail, senha e confirmação. |
-| `POST /login` | `200` com `access_token`, `refresh_token`, `expires_in` e `token_type`. Recebe e-mail e senha. |
-| `POST /refresh` | `200` com um novo par. Recebe `refresh_token` no corpo. |
-| `GET /me` | `200` com o usuário da sessão. Requer `Authorization: Bearer <access_token>`. |
-| `POST /logout` | `204`. Requer o bearer token e revoga os tokens da sessão atual. |
-
-O login usa o *password grant* do Passport, com as credenciais do cliente OAuth mantidas no servidor. Por padrão, o access token expira em 15 minutos e o refresh token em 14 dias. A renovação invalida o par anterior. O cliente deve serializar as chamadas a `/refresh` e substituir os dois tokens após a resposta. O refresh token é enviado no corpo da requisição, e seu armazenamento é responsabilidade do cliente. Os tempos são configuráveis em `AUTH_ACCESS_TOKEN_MINUTES` e `AUTH_REFRESH_TOKEN_DAYS` e afetam os próximos tokens emitidos. [Rotas](modules/Auth/Routes/auth.php) · [Emissão de tokens](modules/Auth/Support/PassportTokenIssuer.php) · [Configuração de tokens](config/tokens.php)
-
-O tratamento de exceções da API retorna `{code, message}`. Erros de validação incluem `errors` por campo. Os códigos de autenticação permitem ao cliente distinguir as ações esperadas, mesmo quando a mensagem pública é a mesma. Os endpoints OAuth nativos do Passport mantêm seu próprio formato de erro.
-
-| Código | HTTP | Significado |
-|---|---|---|
-| `1100` | `401` | Access token ausente, expirado ou revogado. |
-| `1101` | `401` | Credenciais de login inválidas. |
-| `1102` | `401` | Refresh token inválido, expirado ou já utilizado. |
-| `1003` | `422` | Payload inválido. |
-| `1004` | `429` | Limite de requisições atingido. A resposta mantém `Retry-After`. |
-| `1001` / `1002` / `1000` | `404` / `405` / `500` | Recurso ausente, método inválido ou erro interno. |
-
-O limite global é de 30 requisições por minuto por usuário ou IP. O módulo aplica ainda 3/min por IP no cadastro, 5/min por IP e 10/min por e-mail no login e 10/min por IP na renovação. [Handler](app/Exceptions/Handler.php) · [Limites por rota](modules/Auth/Providers/AuthModuleServiceProvider.php) · [Limite global](app/Providers/RouteServiceProvider.php)
+O access token tem validade de 15 minutos. A sessão tem limite de 14 dias e o refresh token é rotativo. O logout OIDC encerra a sessão do provedor e invalida o acesso à API.
 
 ## Execução local
 
-A execução requer Git, Docker em execução e o comando `docker-compose`, usado pelo Makefile e pelos scripts. O fluxo principal usa `make`. No Windows, o mesmo ambiente pode ser preparado no WSL ou no Git Bash com `bash setup.sh` após copiar o `.env`.
+Instale Docker, Docker Compose e Python 3. Copie a configuração, gere a chave e inicie o Laravel.
 
 ```bash
-git clone https://github.com/erichenriquesm/laravel-layer.git
-cd laravel-layer
 cp .env.example .env
 make setup
-docker-compose exec -T app php artisan key:generate
-docker-compose exec -T app chown www-data:www-data storage/oauth-private.key storage/oauth-public.key
+docker compose exec -T app php artisan key:generate
 ```
 
-O setup sobe os contêineres, instala dependências, gera as chaves do Passport, executa as migrações e inicializa o cliente OAuth. O comando `make setup` recria as chaves do Passport com `--force`, o que invalida tokens locais emitidos com as chaves anteriores. A API fica disponível em `http://localhost:81`. Após a primeira configuração, `make up`, `make down` e `make restart` controlam o ambiente. [Makefile](Makefile) · [Compose de desenvolvimento](docker-compose.yml) · [Variáveis locais](.env.example)
+A API atende em `http://localhost:81`. O MySQL do projeto usa um volume persistente. Ao substituir uma instalação anterior com MySQL incompatível, o volume local do banco pode ser recriado, apagando seus dados de teste.
 
-O Compose inicia o broker, mas o consumidor é executado separadamente. O painel local do RabbitMQ fica em `http://localhost:15672`.
+### Keycloak e MySQL independentes
+
+Crie uma rede e um volume dedicados. O exemplo usa credenciais locais de teste. Em outros ambientes, forneça valores por um gerenciador de segredos.
 
 ```bash
-docker-compose exec -T app php artisan queue:work rabbitmq
+docker network create laravel-layer-oidc
+docker volume create laravel-layer-keycloak-mysql
+
+docker run -d --name keycloak-db --network laravel-layer-oidc \
+  -e MYSQL_DATABASE=keycloak -e MYSQL_USER=keycloak \
+  -e MYSQL_PASSWORD=keycloak-local -e MYSQL_ROOT_PASSWORD=root-local \
+  --mount source=laravel-layer-keycloak-mysql,target=/var/lib/mysql \
+  mysql:8.4.13.1 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
 ```
 
-## Testes e CI
+Aguarde o banco iniciar e construa a imagem.
+
+```bash
+docker build -f Dockerfile.keycloak -t laravel-layer-keycloak .
+docker run -d --name keycloak --network laravel-layer-oidc \
+  -p 127.0.0.1:8082:8080 -p 127.0.0.1:9000:9000 \
+  -e KC_HOSTNAME=http://localhost:8082 -e KC_HTTP_ENABLED=true \
+  -e KC_DB_URL=jdbc:mysql://keycloak-db:3306/keycloak \
+  -e KC_DB_USERNAME=keycloak -e KC_DB_PASSWORD=keycloak-local \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin-local \
+  --mount "type=bind,src=$PWD/docker/keycloak/realm,dst=/opt/keycloak/data/import,readonly" \
+  laravel-layer-keycloak start --optimized --import-realm
+```
+
+O endpoint `http://localhost:9000/health/ready` retorna `UP` quando o servidor estiver pronto. O discovery fica em `http://localhost:8082/realms/laravel-layer/.well-known/openid-configuration`. A importação cria o realm se ele ainda não existir. O banco dedicado preserva usuários e configuração entre reinícios.
+
+Para testar e-mails localmente, inicie um capturador SMTP na rede independente. O exemplo usa Mailpit.
+
+```bash
+docker run -d --name keycloak-mail --network laravel-layer-oidc \
+  -p 127.0.0.1:8025:8025 axllent/mailpit:v1.27.8
+```
+
+Configure o cliente confidencial e o SMTP após o realm ficar pronto. Use o mesmo segredo em `KEYCLOAK_API_CLIENT_SECRET` no arquivo `.env` do Laravel.
+
+```bash
+export KC_BOOTSTRAP_ADMIN_USERNAME=admin
+export KC_BOOTSTRAP_ADMIN_PASSWORD=admin-local
+export KEYCLOAK_API_CLIENT_SECRET=local-api-client-secret
+export KEYCLOAK_SMTP_HOST=keycloak-mail
+export KEYCLOAK_SMTP_PORT=1025
+export KEYCLOAK_SMTP_FROM=auth@example.test
+python3 docker/keycloak/configure.py
+```
+
+O script aceita `KEYCLOAK_CONTAINER` para selecionar outro contêiner. Para SMTP autenticado, informe `KEYCLOAK_SMTP_USER` e `KEYCLOAK_SMTP_PASSWORD`. Use `KEYCLOAK_SMTP_STARTTLS=true` ou `KEYCLOAK_SMTP_SSL=true` conforme o servidor. As credenciais são fornecidas em runtime.
+
+Conecte o Laravel à rede e atualize seu `.env`.
+
+```bash
+docker network connect laravel-layer-oidc "$(docker compose ps -q app)"
+```
+
+```dotenv
+KEYCLOAK_ISSUER=http://localhost:8082/realms/laravel-layer
+KEYCLOAK_INTROSPECTION_URL=http://keycloak:8080/realms/laravel-layer/protocol/openid-connect/token/introspect
+KEYCLOAK_API_CLIENT_ID=laravel-layer-api
+KEYCLOAK_API_CLIENT_SECRET=local-api-client-secret
+KEYCLOAK_WEB_CLIENT_ID=laravel-layer-web
+```
+
+Após recriar o contêiner do Laravel, conecte-o novamente à rede. Reinicie o contêiner após alterar o ambiente e limpe o cache de configuração, se necessário. A caixa de entrada de teste fica em `http://localhost:8025`.
+
+## Testar autenticação
+
+Em um cliente OAuth como Postman Desktop, configure Authorization Code com PKCE S256. Use o cliente público `laravel-layer-web`, os endpoints publicados no discovery e os escopos `openid profile email`. Registre a URL de callback exata no cliente pelo console do Keycloak, disponível em `http://localhost:8082`.
+
+Solicite o token. A tela do Keycloak oferece cadastro e recuperação de senha. Abra o e-mail de confirmação no Mailpit, conclua o cadastro e configure o autenticador. Após o login, use o access token como bearer.
+
+```bash
+curl -i http://localhost:81/me \
+  -H 'Accept: application/json' \
+  -H "Authorization: Bearer $KEYCLOAK_TEST_ACCESS_TOKEN"
+```
+
+A resposta contém `id`, `name` e `email`. A API responde `401` com código `1100` para token inválido e `503` com código `1103` quando o provedor está indisponível. A resposta `429` inclui `Retry-After`. As respostas OAuth seguem o contrato do Keycloak.
+
+## Testes e imagem de produção
 
 ```bash
 make test
 make test ARGS=--testsuite=Unit
-make test ARGS=--testsuite=Feature
-```
-
-O Pest descobre as suítes em `modules/*/Tests/{Unit,Feature}`. A suíte `Unit` cobre DTOs, códigos de erro e o listener com um dublê do job. Os testes `Feature` exercitam rotas, persistência, rotação e revogação de tokens, rate limits e a substituição de actions no contêiner. A classe base abre e reverte uma transação por teste, inclusive na suíte `Unit`. O ambiente de testes usa a fila síncrona, então a suíte não comprova a entrega real pelo RabbitMQ. [Suítes](phpunit.xml) · [Classe base](tests/TestCase.php) · [Teste do listener](modules/Auth/Tests/Unit/SendWelcomeNotificationTest.php)
-
-O GitHub Actions roda a suíte em Docker nos pull requests para `main`. Outro job constrói a imagem de produção e verifica `/health`, uma resposta de validação de `/login` e a parada do contêiner via `SIGTERM`. [Workflow de CI](.github/workflows/ci.yml)
-
-## Imagem de produção
-
-```bash
 docker build --target production -t laravel-layer .
 ```
 
-O alvo `production` inclui nginx e PHP-FPM na mesma imagem. O HTTP atende na porta `8080` e `GET /health` retorna `200 pong` pelo FPM, sem consultar as dependências da aplicação. O entrypoint gera os caches de configuração, rotas e eventos na inicialização, envia logs para stdout/stderr e coordena a parada do nginx e do FPM. [Dockerfile](Dockerfile) · [Entrypoint](docker/production/entrypoint.sh)
-
-O ambiente de implantação fornece `APP_KEY`, o conteúdo de `PASSPORT_PRIVATE_KEY` e `PASSPORT_PUBLIC_KEY`, `PASSPORT_PASSWORD_CLIENT_SECRET` e as configurações de MySQL, Redis e RabbitMQ. Réplicas que emitem e validam os mesmos tokens compartilham as chaves do Passport. O segredo do cliente deve corresponder ao inicializado pelo seeder. A mesma imagem aceita `php artisan queue:work rabbitmq` para um processo separado e `php artisan migrate --force` para a etapa de migração. Em ECS, o health check deve ser configurado também na definição da tarefa. [Seeder](database/seeders/PassportSeeder.php) · [Configuração do nginx](docker/production/nginx.conf)
+O Pest descobre os testes em `modules/*/Tests/{Unit,Feature}`. A imagem de produção do Laravel inclui nginx e PHP-FPM, atende na porta 8080 e expõe `GET /health`. O ambiente fornece `APP_KEY`, configurações das dependências e as variáveis Keycloak. O Keycloak usa imagem própria, banco persistente, hostname HTTPS e SMTP configurado para o ambiente. [Dockerfile Laravel](Dockerfile) · [Dockerfile Keycloak](Dockerfile.keycloak)

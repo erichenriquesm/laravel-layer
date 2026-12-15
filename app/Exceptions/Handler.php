@@ -56,6 +56,10 @@ class Handler extends ExceptionHandler
         # Building the response from scratch would silently drop them.
         $headers = $e instanceof HttpExceptionInterface ? $e->getHeaders() : [];
 
+        if ($status === 401) {
+            $headers['WWW-Authenticate'] = 'Bearer';
+        }
+
         return response()->json($body, $status, $headers);
     }
 

@@ -1,6 +1,6 @@
 # laravel-layer
 
-Laravel 12 + Passport 13 starter with pragmatic hexagonal architecture (ports & adapters), `spatie/laravel-data` DTOs and Pest tests. Runs on Docker; the API answers at `http://localhost:81`.
+Laravel 12 + Keycloak starter with pragmatic hexagonal architecture (ports & adapters), `spatie/laravel-data` DTOs and Pest tests. Runs on Docker; the API answers at `http://localhost:81`.
 
 ## Mandatory project guidance
 
@@ -28,7 +28,7 @@ The shared skills in `.agents/skills/` also include `create-spec`, `orchestrate`
 
 ## Driver ports yes, driven ports no
 
-A driver port (input) is the interface the outside drives the app through; a driven port (output) is the interface the domain owns to reach an external resource, implemented by an adapter. Every use case is an `Action` implementing a `Contract` (driver port), and callers depend on the contract. Persistence uses Eloquent, Passport and facades directly, and background work is deferred by raising a domain event that a queued listener handles — the action calls the injected `Illuminate\Contracts\Events\Dispatcher`, never a Job or a queue, so the rule announces a fact and stays ignorant of the mechanism. No repository, no driven port; do not propose one. `Dispatcher` is a framework contract resolved by DI, not a domain-owned output port.
+A driver port (input) is the interface the outside drives the app through; a driven port (output) is the interface the domain owns to reach an external resource, implemented by an adapter. Every use case is an `Action` implementing a `Contract` (driver port), and callers depend on the contract. Persistence uses Eloquent and facades directly, and background work is deferred by raising a domain event that a queued listener handles — the action calls the injected `Illuminate\Contracts\Events\Dispatcher`, never a Job or a queue, so the rule announces a fact and stays ignorant of the mechanism. No repository, no driven port; do not propose one. `Dispatcher` is a framework contract resolved by DI, not a domain-owned output port.
 
 ```php
 public function __construct(private readonly LoginContract $loginAction) {}   // depends on the port
@@ -79,13 +79,9 @@ Int enum per module, in ranges (Auth 1100-1199, general 1000-1099). `description
 // { "code": 1101, "message": "Authentication failed" }   // 1101 = AuthErrorCode::InvalidCredentials
 ```
 
-## Auth uses the password grant
+## Auth uses Keycloak
 
-Short access token + rotating single-use refresh token. TTLs in `config/tokens.php`, never hardcoded. Personal access tokens have no refresh token — do not go back to them.
-
-```php
-Passport::tokensExpireIn(CarbonInterval::minutes(config('tokens.access_token_minutes')));
-```
+Keycloak owns credentials, registration, password recovery, TOTP and OIDC sessions. Use Authorization Code with PKCE and a rotating refresh token. The Auth module isolates Keycloak HTTP and claims in an anti-corruption layer and exposes application-owned identity and errors. The Laravel API verifies session state through introspection and keeps a stable local user ID.
 
 ## All generated code is in English
 
@@ -122,10 +118,10 @@ docker compose exec -T app php artisan test --filter="the guard's test"   # must
 
 ## Production image
 
-`Dockerfile` target `production` is one image (nginx + PHP-FPM, port 8080) run by an orchestrator, never by docker-compose; `development` is what compose uses. Its invariants, each covered by the CI smoke test: no `.env` or keys in the image (`.dockerignore`), secrets and Passport keys come from env vars, caches are built by `docker/production/entrypoint.sh` at start (not at build, and not `artisan optimize`: there is no `resources/views`), logs go to stdout/stderr, SIGTERM exits 0 after draining, and either process dying stops the container.
+`Dockerfile` target `production` is one image (nginx + PHP-FPM, port 8080) run by an orchestrator, never by docker-compose; `development` is what compose uses. Its invariants, each covered by the CI smoke test: no `.env` or keys in the image (`.dockerignore`), secrets and identity provider configuration come from env vars, caches are built by `docker/production/entrypoint.sh` at start (not at build, and not `artisan optimize`: there is no `resources/views`), logs go to stdout/stderr, SIGTERM exits 0 after draining, and either process dying stops the container.
 
 ```bash
-docker build --target production -t laravel-layer . && docker run -p 8080:8080 -e APP_KEY=... -e PASSPORT_PRIVATE_KEY=... laravel-layer
+docker build --target production -t laravel-layer . && docker run -p 8080:8080 -e APP_KEY=... laravel-layer
 ```
 
 ## Known issues (do not "fix" in passing without saying so)

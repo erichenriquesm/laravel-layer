@@ -7,7 +7,7 @@ set -euo pipefail
 cd /var/www
 
 # Config, routes and events are cached at start, not at build: the environment
-# (secrets, DB host, Passport keys) only exists once the orchestrator injects it.
+# (secrets and DB host) only exists once the orchestrator injects it.
 # Not "artisan optimize": it also runs view:cache, which fails in an API without resources/views.
 php artisan config:cache --no-interaction
 php artisan route:cache --no-interaction

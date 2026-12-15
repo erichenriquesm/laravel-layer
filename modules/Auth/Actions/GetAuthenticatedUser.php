@@ -9,17 +9,24 @@ use Modules\Auth\Contracts\GetAuthenticatedUserContract;
 use Modules\Auth\DTOs\UserDTO;
 use Modules\Auth\Exceptions\UnauthenticatedException;
 use Modules\Auth\Models\User;
+use Modules\Auth\Support\AuthenticatedIdentity;
 
 class GetAuthenticatedUser implements GetAuthenticatedUserContract
 {
     public function handle(): UserDTO
     {
-        $user = Auth::user();
-
-        if (! $user instanceof User) {
+        $identity = Auth::user();
+        if (! $identity instanceof AuthenticatedIdentity) {
             throw new UnauthenticatedException();
         }
 
-        return UserDTO::fromModel($user);
+        $user = User::query()->firstOrCreate(
+            ['identity_key' => $identity->id],
+            ['issuer' => $identity->provider, 'subject' => $identity->identifier, 'name' => $identity->name, 'email' => $identity->email],
+        );
+
+        $user->update(['name' => $identity->name, 'email' => $identity->email]);
+
+        return new UserDTO($user->id, $identity->name, $identity->email);
     }
 }

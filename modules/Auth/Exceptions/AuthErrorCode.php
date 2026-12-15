@@ -17,6 +17,7 @@ enum AuthErrorCode: int
     case Unauthenticated = 1100;
     case InvalidCredentials = 1101;
     case InvalidRefreshToken = 1102;
+    case IdentityProviderUnavailable = 1103;
 
     public function description(): string
     {
@@ -24,6 +25,7 @@ enum AuthErrorCode: int
             self::Unauthenticated => 'The request carries no valid access token',
             self::InvalidCredentials => 'The email or the password is wrong',
             self::InvalidRefreshToken => 'The refresh token is invalid, expired or already used',
+            self::IdentityProviderUnavailable => 'The identity provider is unavailable',
         };
     }
 

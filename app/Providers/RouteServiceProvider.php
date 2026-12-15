@@ -21,8 +21,7 @@ class RouteServiceProvider extends ServiceProvider
 
     private function configureRateLimiting(): void
     {
-        # Applied to every request by the global middleware stack, including Passport's /oauth/*.
-        # The default guard is passport, so user() resolves the bearer token before routing.
+        # Apply the global limit by authenticated user or client IP.
         RateLimiter::for('global', function (Request $request) {
             return Limit::perMinute(30)->by($request->user()?->id ?: $request->ip());
         });

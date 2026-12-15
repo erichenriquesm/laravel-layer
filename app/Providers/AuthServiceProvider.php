@@ -23,6 +23,5 @@ class AuthServiceProvider extends ServiceProvider
     {
         $this->registerPolicies();
 
-        # Passport (password grant, token TTLs) is configured by modules/Auth.
     }
 }

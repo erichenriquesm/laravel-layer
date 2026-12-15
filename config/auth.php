@@ -35,6 +35,14 @@ return [
     |
     */
 
+    'keycloak' => [
+        'issuer' => env('KEYCLOAK_ISSUER'),
+        'introspection_url' => env('KEYCLOAK_INTROSPECTION_URL'),
+        'client_id' => env('KEYCLOAK_API_CLIENT_ID', 'laravel-layer-api'),
+        'client_secret' => env('KEYCLOAK_API_CLIENT_SECRET'),
+        'web_client_id' => env('KEYCLOAK_WEB_CLIENT_ID', 'laravel-layer-web'),
+    ],
+
     'guards' => [
         'web' => [
             'driver' => 'session',
@@ -42,7 +50,7 @@ return [
         ],
 
         'api' => [
-            'driver' => 'passport',
+            'driver' => 'external-identity',
             'provider' => 'users',
         ]
     ],

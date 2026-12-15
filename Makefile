@@ -1,6 +1,6 @@
 .PHONY: setup up down wait-db migrate seed test
 
-setup: up wait-db boot-environment migrate seed
+setup: up wait-db boot-environment migrate
 	@echo "✅ Setup concluído!"
 
 restart: down up
@@ -22,15 +22,10 @@ wait-db:
 
 boot-environment:
 	@docker-compose exec app composer install
-	@docker-compose exec app php artisan passport:keys --force
 
 migrate:
 	@echo "📌 Rodando as migrações..."
 	@docker-compose exec app php artisan migrate --force
-
-seed:
-	@echo "📌 Configurando o Passport..."
-	@docker-compose exec app php artisan db:seed --class=PassportSeeder
 
 test:
 	@docker-compose exec -T app php artisan test $(ARGS)
