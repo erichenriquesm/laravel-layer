@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Auth\Actions;
 
-use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Modules\Auth\Contracts\RegisterUserContract;
 use Modules\Auth\DTOs\RegisterUserDTO;
@@ -14,19 +14,23 @@ use Modules\Auth\Models\User;
 
 class RegisterUser implements RegisterUserContract
 {
-    public function __construct(private readonly Dispatcher $events) {}
-
     public function handle(RegisterUserDTO $input): UserDTO
     {
-        $user = User::create([
-            'name'     => $input->name,
-            'email'    => $input->email,
-            'password' => Hash::make($input->password),
-        ]);
+        $user = DB::transaction(function () use ($input) {
+            $user = User::create([
+                'name'     => $input->name,
+                'email'    => $input->email,
+                'password' => Hash::make($input->password),
+            ]);
 
-        // Announce the fact and move on. The rule does not know a listener or a queue exists;
-        // Dispatcher is a framework contract resolved by DI, not a domain-owned driven port.
-        $this->events->dispatch(new UserRegistered($user->id));
+            DB::table('auth_outbox')->insert([
+                'event' => UserRegistered::class,
+                'aggregate_id' => $user->id,
+                'created_at' => now(),
+            ]);
+
+            return $user;
+        });
 
         return UserDTO::fromModel($user);
     }

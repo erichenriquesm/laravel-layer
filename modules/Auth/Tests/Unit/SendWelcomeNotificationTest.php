@@ -42,3 +42,17 @@ it('completes on a later delivery instead of releasing', function () {
     // Then
     expect(Cache::get('welcome_sent:2'))->toBeTrue();
 });
+
+it('keeps the registration effect idempotent when the outbox event is replayed', function () {
+    $listener = new SendWelcomeNotification();
+    $listener->setJob(Mockery::mock(QueueJob::class, function (MockInterface $mock): void {
+        $mock->shouldReceive('attempts')->twice()->andReturn(2);
+        $mock->shouldReceive('release')->never();
+    }));
+    $event = new UserRegistered(3);
+
+    $listener->handle($event);
+    $listener->handle($event);
+
+    expect(Cache::get('welcome_sent:3'))->toBeTrue();
+});
